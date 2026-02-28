@@ -223,7 +223,7 @@ def public_products(
     category_id: Optional[int] = None,
     session: Session = Depends(get_session)
 ):
-    query = select(Product).where(Product.is_active == True, Product.stock_quantity > 0)
+    query = select(Product).where(Product.is_active == True)
     if search:
         query = query.where(Product.name.contains(search))
     if category_id:
