@@ -273,14 +273,13 @@ export default function StorePage() {
               <span className="text-xl">📱</span>
               <div>
                 <p className="text-gray-500 text-xs">Điện thoại / Zalo</p>
-                <div className="flex items-center gap-2">
-                <a href="tel:0908449861" className="font-semibold text-amber-700 hover:underline">0908 449 861</a>
-                <a href="https://zalo.me/0908449861" target="_blank" rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 bg-blue-500 hover:bg-blue-600 text-white text-xs font-bold px-2 py-0.5 rounded-full transition-colors">
-                  <svg width="12" height="12" viewBox="0 0 32 32" fill="currentColor"><path d="M16 2C8.268 2 2 8.268 2 16c0 2.77.75 5.37 2.06 7.6L2 30l6.6-2.02A13.94 13.94 0 0 0 16 30c7.732 0 14-6.268 14-14S23.732 2 16 2z"/></svg>
-                  Zalo
-                </a>
-              </div>
+<div className="flex items-center gap-2 flex-wrap">
+                  <a href="tel:0908449961" className="font-semibold text-amber-700 hover:underline">0908 449 961</a>
+                  <a href="https://zalo.me/0908449961" target="_blank" rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 bg-blue-500 hover:bg-blue-600 text-white text-xs font-bold px-2.5 py-1 rounded-full transition-colors">
+                    💬 Zalo
+                  </a>
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-3 sm:col-span-2">
