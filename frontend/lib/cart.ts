@@ -17,6 +17,7 @@ export function getCart(): CartItem[] {
 
 export function saveCart(cart: CartItem[]) {
   localStorage.setItem("vshop_cart", JSON.stringify(cart));
+  window.dispatchEvent(new Event("cart-updated"));
 }
 
 export function addToCart(product: Omit<CartItem, "quantity">, qty = 1) {
@@ -33,6 +34,7 @@ export function addToCart(product: Omit<CartItem, "quantity">, qty = 1) {
 
 export function clearCart() {
   localStorage.removeItem("vshop_cart");
+  window.dispatchEvent(new Event("cart-updated"));
 }
 
 export function cartTotal(cart: CartItem[]) {

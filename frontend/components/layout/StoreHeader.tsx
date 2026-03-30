@@ -19,7 +19,11 @@ export default function StoreHeader({ search = "", onSearch }: Props) {
     setCart(getCart());
     const handler = () => setCart(getCart());
     window.addEventListener("storage", handler);
-    return () => window.removeEventListener("storage", handler);
+    window.addEventListener("cart-updated", handler);
+    return () => {
+      window.removeEventListener("storage", handler);
+      window.removeEventListener("cart-updated", handler);
+    };
   }, []);
 
   const cartCount = cart.reduce((s, c) => s + c.quantity, 0);
