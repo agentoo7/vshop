@@ -14,7 +14,7 @@ Website quản lý và bán hàng bao bì yến sào.
 ```bash
 cd backend
 cp .env.sample .env
-pip install fastapi uvicorn sqlmodel python-jose[cryptography] passlib[bcrypt] python-dotenv python-multipart
+uv sync
 ```
 
 ### 2. Frontend
