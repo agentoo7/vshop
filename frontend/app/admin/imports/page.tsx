@@ -139,6 +139,7 @@ export default function ImportsPage() {
                     <th className="px-4 py-3 text-left w-32">Loại</th>
                     <th className="px-4 py-3 text-left">Sản phẩm</th>
                     <th className="px-4 py-3 text-left w-28">SKU</th>
+                    <th className="px-4 py-3 text-left w-36">Danh mục</th>
                     <th className="px-4 py-3 text-left w-24">Đơn vị</th>
                     <th className="px-4 py-3 text-left w-28">Số lượng</th>
                     <th className="px-4 py-3 text-left w-36">Giá nhập (₫)</th>
@@ -196,6 +197,24 @@ export default function ImportsPage() {
                               value={row.sku}
                               onChange={e => updateRow(i, "sku", e.target.value)}
                             />
+                          ) : (
+                            <span className="text-slate-300 text-xs">—</span>
+                          )}
+                        </td>
+
+                        {/* Category */}
+                        <td className="px-4 py-3">
+                          {row.mode === "new" ? (
+                            <select
+                              className="border border-slate-200 rounded-lg px-2 py-1.5 text-sm bg-white focus:outline-none focus:border-brand w-full"
+                              value={row.category_id}
+                              onChange={e => updateRow(i, "category_id", e.target.value)}
+                            >
+                              <option value="">-- Danh mục --</option>
+                              {categories.map(c => (
+                                <option key={c.id} value={c.id}>{c.name}</option>
+                              ))}
+                            </select>
                           ) : (
                             <span className="text-slate-300 text-xs">—</span>
                           )}
