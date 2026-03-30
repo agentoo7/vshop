@@ -5,17 +5,18 @@ export interface CartItem {
   cost_price: number;
   unit: string;
   quantity: number;
+  image_url?: string;
 }
 
 export function getCart(): CartItem[] {
   if (typeof window === "undefined") return [];
   try {
-    return JSON.parse(localStorage.getItem("minishop_cart") || "[]");
+    return JSON.parse(localStorage.getItem("vshop_cart") || "[]");
   } catch { return []; }
 }
 
 export function saveCart(cart: CartItem[]) {
-  localStorage.setItem("minishop_cart", JSON.stringify(cart));
+  localStorage.setItem("vshop_cart", JSON.stringify(cart));
 }
 
 export function addToCart(product: Omit<CartItem, "quantity">, qty = 1) {
@@ -31,7 +32,7 @@ export function addToCart(product: Omit<CartItem, "quantity">, qty = 1) {
 }
 
 export function clearCart() {
-  localStorage.removeItem("minishop_cart");
+  localStorage.removeItem("vshop_cart");
 }
 
 export function cartTotal(cart: CartItem[]) {

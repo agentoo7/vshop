@@ -10,7 +10,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [router]);
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-brand-light">
       <Sidebar />
       <main className="lg:pl-56 pt-14 lg:pt-0">
         <div className="p-4 md:p-6">{children}</div>

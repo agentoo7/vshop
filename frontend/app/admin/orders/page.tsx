@@ -6,9 +6,10 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Search, Eye } from "lucide-react";
+import { Plus, Search, Eye, FileDown } from "lucide-react";
 import Link from "next/link";
 import { format } from "date-fns";
+import { toast } from "sonner";
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
@@ -24,13 +25,46 @@ export default function OrdersPage() {
 
   useEffect(() => { load(); }, [search, statusFilter]);
 
+  const handleExportPDF = async () => {
+    if (orders.length === 0) { toast.error("Không có đơn hàng để xuất"); return; }
+    const toastId = toast.loading("Đang tạo PDF...");
+    try {
+      const token = localStorage.getItem("token");
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "";
+      const params = new URLSearchParams();
+      if (statusFilter !== "all") params.append("status", statusFilter);
+      if (search) params.append("search", search);
+      const res = await fetch(`${apiUrl}/orders/export/pdf?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `don-hang-${format(new Date(), "yyyyMMdd-HHmm")}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.dismiss(toastId);
+      toast.success(`Đã xuất ${orders.length} đơn hàng ra PDF!`);
+    } catch (e: any) {
+      toast.dismiss(toastId);
+      toast.error(`Lỗi xuất PDF: ${e?.message}`);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-gray-800">Đơn hàng</h1>
-        <Link href="/admin/orders/new">
-          <Button className="bg-amber-600 hover:bg-amber-700"><Plus className="w-4 h-4 mr-1" /> Tạo đơn</Button>
-        </Link>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={handleExportPDF} className="border-amber-500 text-amber-700 hover:bg-amber-50">
+            <FileDown className="w-4 h-4 mr-1.5" /> Xuất PDF
+          </Button>
+          <Link href="/admin/orders/new">
+            <Button className="bg-amber-600 hover:bg-amber-700"><Plus className="w-4 h-4 mr-1" /> Tạo đơn</Button>
+          </Link>
+        </div>
       </div>
 
       <div className="flex gap-2 flex-wrap">
@@ -85,8 +119,15 @@ export default function OrdersPage() {
             </tbody>
           </table>
           {orders.length === 0 && <p className="text-center py-8 text-muted-foreground">Chưa có đơn hàng nào</p>}
+
         </div>
       </Card>
+
+      {orders.length > 0 && (
+        <p className="text-xs text-muted-foreground text-right">
+          {orders.length} đơn hàng · Tổng: <span className="font-medium text-amber-700">{formatVND(orders.reduce((s, o) => s + o.total_amount, 0))}</span>
+        </p>
+      )}
     </div>
   );
 }

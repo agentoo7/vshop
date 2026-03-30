@@ -3,7 +3,7 @@ import { useEffect, useState, useCallback } from "react";
 import { api, formatVND } from "@/lib/api";
 import { addToCart, getCart, cartTotal, CartItem } from "@/lib/cart";
 import Link from "next/link";
-import { ShoppingCart, Search, CheckCircle2 } from "lucide-react";
+import StoreHeader from "@/components/layout/StoreHeader";
 import { toast } from "sonner";
 
 interface Product {
@@ -13,25 +13,21 @@ interface Product {
 }
 interface Category { id: number; name: string; }
 
-const CAT_ICONS: Record<string, string> = {
-  "Hộp Giấy": "📦",
-  "Hộp Nhựa": "🧴",
-  "Băng & Nhãn": "🎀",
-  "Túi & Bao Bì": "🛍️",
-};
-
-// Fallback images khi sản phẩm chưa có ảnh
 const FALLBACK_IMAGES: Record<string, string> = {
   "Hộp Giấy": "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=400&q=80",
   "Hộp Nhựa": "https://images.unsplash.com/photo-1585664811087-47f65abbad64?w=400&q=80",
   "Băng & Nhãn": "https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=400&q=80",
   "Túi & Bao Bì": "https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=400&q=80",
 };
+const getProductImage = (p: Product) => p.image_url || FALLBACK_IMAGES[p.category_name] || FALLBACK_IMAGES["Hộp Giấy"];
 
-const getProductImage = (p: Product) => {
-  if (p.image_url) return p.image_url;
-  return FALLBACK_IMAGES[p.category_name] || "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=400&q=80";
+const CAT_ICONS: Record<string, string> = {
+  "Hộp Giấy": "inventory_2", "Hộp Nhựa": "local_drink",
+  "Băng & Nhãn": "label", "Túi & Bao Bì": "shopping_bag",
 };
+
+const PRIMARY = "#eebd2b";
+const BG_DARK = "#221d10";
 
 export default function StorePage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -41,11 +37,14 @@ export default function StorePage() {
   const [catFilter, setCatFilter] = useState<number | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [justAdded, setJustAdded] = useState<number | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [featured, setFeatured] = useState<Product[]>([]);
 
   const refreshCart = useCallback(() => setCart(getCart()), []);
 
   useEffect(() => {
     api.get("/public/categories").then((r) => setCategories(r.data));
+    api.get("/public/featured-products").then((r) => setFeatured(r.data));
     refreshCart();
   }, []);
 
@@ -60,7 +59,8 @@ export default function StorePage() {
   }, [search, catFilter]);
 
   const handleAdd = (p: Product) => {
-    addToCart({ id: p.id, name: p.name, sale_price: p.sale_price, cost_price: p.cost_price, unit: p.unit }, 1);
+    if (p.stock_quantity === 0) return;
+    addToCart({ id: p.id, name: p.name, sale_price: p.sale_price, cost_price: p.cost_price, unit: p.unit, image_url: getProductImage(p) }, 1);
     refreshCart();
     setJustAdded(p.id);
     setTimeout(() => setJustAdded(null), 1500);
@@ -71,243 +71,296 @@ export default function StorePage() {
   const cartValue = cartTotal(cart);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b sticky top-0 z-20 shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-2xl">🪺</span>
-            <div>
-              <div className="font-bold text-amber-800 leading-tight">Yến Sào Shop</div>
-              <div className="text-xs text-muted-foreground hidden sm:block">Phụ kiện cao cấp</div>
-            </div>
-          </div>
-          {/* Search */}
-          <div className="relative flex-1 max-w-md hidden sm:block">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
-            <input
-              className="w-full pl-9 pr-4 py-2 text-sm border rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-amber-400"
-              placeholder="Tìm sản phẩm..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-          {/* Cart button */}
-          <Link href="/cart" className="relative inline-flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shrink-0">
-            <ShoppingCart className="w-4 h-4" />
-            <span className="hidden sm:inline">Giỏ hàng</span>
-            {cartCount > 0 && (
-              <>
-                <span className="hidden sm:inline font-bold">· {formatVND(cartValue)}</span>
-                <span className="absolute -top-2 -right-2 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center font-bold">{cartCount}</span>
-              </>
-            )}
-          </Link>
-        </div>
-        {/* Mobile search */}
-        <div className="sm:hidden px-4 pb-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-2.5 w-4 h-4 text-muted-foreground" />
-            <input
-              className="w-full pl-9 pr-4 py-2 text-sm border rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-amber-400"
-              placeholder="Tìm sản phẩm..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
-      </header>
+    <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden" style={{ backgroundColor: "#f8f7f6", color: "#0f172a" }}>
 
-      <div className="max-w-6xl mx-auto px-4 py-6 space-y-8">
-        {/* Hero */}
-        <section className="bg-gradient-to-r from-amber-600 to-orange-500 text-white rounded-2xl p-8 md:p-10 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative">
-          <div className="absolute inset-0 opacity-10" style={{backgroundImage: "radial-gradient(circle at 70% 50%, white 1px, transparent 1px)", backgroundSize: "30px 30px"}} />
-          <div className="relative z-10">
-            <p className="text-amber-200 text-xs font-semibold mb-2 uppercase tracking-widest">Chất lượng cao cấp</p>
-            <h1 className="text-3xl md:text-4xl font-bold leading-tight mb-3">
-              Phụ kiện đóng gói<br />Yến Sào cao cấp
-            </h1>
-            <p className="text-amber-100 mb-6 max-w-md text-sm">
-              Hộp giấy, hộp nhựa, băng kéo, túi giấy — đầy đủ phụ kiện sang trọng cho sản phẩm Yến Sào của bạn.
-            </p>
-            <a href="#products"
-              className="inline-block bg-white text-amber-700 font-bold px-6 py-2.5 rounded-lg hover:bg-amber-50 transition-colors text-sm">
-              Xem sản phẩm →
-            </a>
-          </div>
-          <div className="hidden md:grid grid-cols-2 gap-3 flex-shrink-0 relative z-10">
-            {[
-              "https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=200&q=80",
-              "https://images.unsplash.com/photo-1585664811087-47f65abbad64?w=200&q=80",
-              "https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=200&q=80",
-              "https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=200&q=80",
-            ].map((src, i) => (
-              <img key={i} src={src} alt="" className="w-24 h-24 object-cover rounded-xl opacity-90 shadow-lg" />
-            ))}
-          </div>
-        </section>
+      {/* ── Navigation ── */}
+      <StoreHeader search={search} onSearch={setSearch} />
 
-        {/* Category pills */}
-        <section className="flex gap-2 flex-wrap">
-          <button
-            onClick={() => setCatFilter(null)}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition-colors border ${catFilter === null ? "bg-amber-600 text-white border-amber-600" : "bg-white text-gray-600 border-gray-200 hover:border-amber-400 hover:text-amber-600"}`}>
-            ✨ Tất cả
-          </button>
-          {categories.map((c) => (
-            <button key={c.id}
-              onClick={() => setCatFilter(catFilter === c.id ? null : c.id)}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition-colors border ${catFilter === c.id ? "bg-amber-600 text-white border-amber-600" : "bg-white text-gray-600 border-gray-200 hover:border-amber-400 hover:text-amber-600"}`}>
-              {CAT_ICONS[c.name] || "📁"} {c.name}
-            </button>
-          ))}
-        </section>
-
-        {/* Products */}
-        <section id="products">
-          <div className="flex items-center justify-between mb-5">
-            <h2 className="text-xl font-bold text-gray-800">Sản phẩm</h2>
-            {!loading && <span className="text-sm text-gray-400">{products.length} sản phẩm</span>}
-          </div>
-
-          {loading ? (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="bg-white rounded-xl overflow-hidden animate-pulse">
-                  <div className="h-48 bg-gray-200" />
-                  <div className="p-4 space-y-2">
-                    <div className="h-4 bg-gray-200 rounded w-3/4" />
-                    <div className="h-4 bg-gray-200 rounded w-1/2" />
-                    <div className="h-8 bg-gray-200 rounded mt-3" />
-                  </div>
+      <main className="flex-1">
+        {/* ── Hero ── */}
+        <section className="relative px-6 py-12 lg:px-10 lg:py-20">
+          <div className="mx-auto max-w-[1280px]">
+            <div className="grid items-center gap-12 lg:grid-cols-2">
+              <div className="flex flex-col gap-8">
+                <div className="space-y-4">
+                  <span className="text-xs font-bold uppercase tracking-[0.3em]" style={{ color: PRIMARY }}>Thành lập 2024 · Chất lượng vượt trội</span>
+                  <h1 className="text-5xl font-black leading-tight text-slate-900 lg:text-7xl">
+                    Nghệ thuật<br /><span style={{ color: PRIMARY }}>Yến Sào</span>
+                  </h1>
+                  <p className="max-w-lg text-lg leading-relaxed text-slate-600">
+                    Nâng tầm sản phẩm Yến Sào với bộ sưu tập phụ kiện đóng gói cao cấp — hộp giấy thủ công, dụng cụ làm sạch và bao bì quà tặng sang trọng.
+                  </p>
                 </div>
-              ))}
-            </div>
-          ) : products.length === 0 ? (
-            <div className="text-center py-20">
-              <div className="text-5xl mb-3">🔍</div>
-              <p className="text-gray-500">Không tìm thấy sản phẩm phù hợp</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {products.map((p) => (
-                <div key={p.id} className="bg-white rounded-xl shadow-sm hover:shadow-md transition-all duration-200 flex flex-col overflow-hidden group">
-                  {/* Image */}
-                  <div className="relative overflow-hidden bg-amber-50">
-                    <img
-                      src={getProductImage(p)}
-                      alt={p.name}
-                      className="w-full h-48 object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                    {p.stock_quantity <= 5 && p.stock_quantity > 0 && (
-                      <span className="absolute top-2 left-2 bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">
-                        Còn {p.stock_quantity}
-                      </span>
-                    )}
-                    {p.stock_quantity === 0 && (
-                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                        <span className="bg-white text-gray-700 text-xs font-bold px-3 py-1 rounded-full">Hết hàng</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Info */}
-                  <div className="p-4 flex flex-col flex-1 gap-2">
-                    <div>
-                      <p className="font-semibold text-gray-800 text-sm leading-snug line-clamp-2">{p.name}</p>
-                      {p.category_name && <p className="text-xs text-gray-400 mt-0.5">{p.category_name}</p>}
-                    </div>
-                    <p className="text-amber-700 font-bold text-lg mt-auto">{formatVND(p.sale_price)}</p>
-
-                    <button
-                      onClick={() => handleAdd(p)}
-                      disabled={p.stock_quantity === 0}
-                      className={`w-full py-2 rounded-lg text-sm font-medium transition-all duration-200 flex items-center justify-center gap-1.5
-                        ${justAdded === p.id
-                          ? "bg-green-500 text-white"
-                          : p.stock_quantity === 0
-                          ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                          : "bg-amber-50 text-amber-700 hover:bg-amber-600 hover:text-white"
-                        }`}>
-                      {justAdded === p.id
-                        ? <><CheckCircle2 className="w-4 h-4" /> Đã thêm</>
-                        : "+ Thêm vào giỏ"
-                      }
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Perks */}
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-4">
-          {[
-            { icon: "🚚", title: "Giao hàng nhanh", desc: "Xử lý đơn trong ngày làm việc" },
-            { icon: "💎", title: "Chất lượng cao cấp", desc: "Vật liệu bền đẹp, sang trọng" },
-            { icon: "📦", title: "Đóng gói cẩn thận", desc: "Hàng được đóng gói kỹ lưỡng" },
-          ].map((item) => (
-            <div key={item.title} className="bg-white rounded-xl shadow-sm p-5 flex items-start gap-4">
-              <span className="text-3xl">{item.icon}</span>
-              <div>
-                <h4 className="font-semibold text-gray-800">{item.title}</h4>
-                <p className="text-sm text-gray-500 mt-1">{item.desc}</p>
-              </div>
-            </div>
-          ))}
-        </section>
-
-        {/* Contact */}
-        <section className="bg-amber-50 border border-amber-100 rounded-2xl p-6">
-          <h3 className="font-bold text-amber-800 text-base mb-4 flex items-center gap-2">📞 Liên hệ đặt hàng</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-            <div className="flex items-center gap-3">
-              <span className="text-xl">👩‍💼</span>
-              <div>
-                <p className="text-gray-500 text-xs">Người liên hệ</p>
-                <p className="font-semibold text-gray-800">Hạnh</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="text-xl">📱</span>
-              <div>
-                <p className="text-gray-500 text-xs">Điện thoại / Zalo</p>
-<div className="flex items-center gap-2 flex-wrap">
-                  <a href="tel:0908449961" className="font-semibold text-amber-700 hover:underline">0908 449 961</a>
-                  <a href="https://zalo.me/0908449961" target="_blank" rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 bg-blue-500 hover:bg-blue-600 text-white text-xs font-bold px-2.5 py-1 rounded-full transition-colors">
-                    💬 Zalo
+                <div className="flex flex-wrap gap-4">
+                  <a href="#products" className="flex h-14 items-center rounded-lg px-8 text-base font-bold transition-transform hover:scale-105"
+                    style={{ backgroundColor: PRIMARY, color: BG_DARK }}>
+                    Khám phá bộ sưu tập
+                  </a>
+                  <a href="#contact" className="flex h-14 items-center rounded-lg border-2 px-8 text-base font-bold transition-all hover:opacity-80"
+                    style={{ borderColor: `${PRIMARY}33`, color: "#0f172a" }}>
+                    Liên hệ chúng tôi
                   </a>
                 </div>
               </div>
-            </div>
-            <div className="flex items-center gap-3 sm:col-span-2">
-              <span className="text-xl">📍</span>
-              <div>
-                <p className="text-gray-500 text-xs">Địa chỉ</p>
-                <p className="font-semibold text-gray-800">28/8/30 Lương Thế Vinh, Tân Thới Hoà, Tân Phú, TP.HCM</p>
+
+              <div className="relative aspect-square overflow-hidden rounded-2xl shadow-2xl">
+                <div className="absolute inset-0 z-10" style={{ background: `linear-gradient(to top right, ${BG_DARK}33, transparent)` }} />
+                {products[0] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={getProductImage(products[0])} alt="VShop hero"
+                    className="h-full w-full object-cover transition-transform duration-700 hover:scale-110" />
+                ) : (
+                  <div className="h-full w-full flex items-center justify-center" style={{ backgroundColor: `${PRIMARY}1a` }}>
+                    <span className="material-symbols-outlined text-8xl" style={{ color: `${PRIMARY}66` }}>diamond</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         </section>
 
-        {/* Footer */}
-        <footer className="text-center text-sm text-gray-400 pb-4">
-          © 2026 Yến Sào Shop · <Link href="/admin" className="hover:text-amber-600">Quản trị</Link>
-        </footer>
-      </div>
+        {/* ── Sản phẩm nổi bật ── */}
+        <section id="products" style={{ backgroundColor: `${PRIMARY}0d` }} className="py-20">
+          <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
+            <div className="mb-12 flex items-end justify-between">
+              <div className="space-y-2">
+                <h2 className="text-3xl font-bold tracking-tight text-slate-900">Sản phẩm nổi bật</h2>
+                <p className="text-slate-600">Phụ kiện được tuyển chọn cho người sành điệu.</p>
+              </div>
+              <a href="#all-products" className="group flex items-center gap-2 text-sm font-bold" style={{ color: PRIMARY }}>
+                Xem tất cả <span className="material-symbols-outlined transition-transform group-hover:translate-x-1">arrow_forward</span>
+              </a>
+            </div>
 
-      {/* Floating cart bar on mobile when cart has items */}
+            {/* Featured 3 */}
+            <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
+              {loading ? [1,2,3].map(i => (
+                <div key={i} className="rounded-xl bg-white p-4 shadow-sm animate-pulse">
+                  <div className="aspect-square rounded-lg bg-slate-200 mb-4" />
+                  <div className="h-4 bg-slate-200 rounded w-3/4 mb-2" />
+                  <div className="h-10 bg-slate-200 rounded" />
+                </div>
+              )) : featured.map(p => (
+                <div key={p.id} className="group relative flex flex-col gap-4 rounded-xl bg-white p-4 shadow-sm transition-all hover:shadow-xl">
+                  <Link href={`/products/${p.id}`} className="block">
+                  <div className="aspect-square overflow-hidden rounded-lg bg-slate-100 relative">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={getProductImage(p)} alt={p.name}
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                    {p.stock_quantity === 0 && (
+                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                        <span className="bg-white text-slate-700 text-xs font-bold px-3 py-1 rounded-full">Hết hàng</span>
+                      </div>
+                    )}
+                  </div>
+                  </Link>
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between">
+                      <Link href={`/products/${p.id}`}><h3 className="text-lg font-bold text-slate-900 hover:underline cursor-pointer">{p.name}</h3></Link>
+                      <span className="font-bold" style={{ color: PRIMARY }}>{formatVND(p.sale_price)}</span>
+                    </div>
+                    <p className="text-sm text-slate-500 leading-snug">{p.category_name}</p>
+                  </div>
+                  <button onClick={() => handleAdd(p)} disabled={p.stock_quantity === 0}
+                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg py-3 text-sm font-bold transition-opacity hover:opacity-90 disabled:opacity-50"
+                    style={{ backgroundColor: justAdded === p.id ? "#22c55e" : PRIMARY, color: justAdded === p.id ? "white" : BG_DARK }}>
+                    <span className="material-symbols-outlined text-lg">{justAdded === p.id ? "check_circle" : "add_shopping_cart"}</span>
+                    {justAdded === p.id ? "Đã thêm vào giỏ" : "Thêm vào giỏ"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ── Tất cả sản phẩm ── */}
+        <section id="all-products" className="py-20 px-6 lg:px-10">
+          <div className="mx-auto max-w-[1280px]">
+            <div className="mb-6 flex items-end justify-between">
+              <div className="space-y-2">
+                <h2 className="text-3xl font-bold tracking-tight text-slate-900">Tất cả sản phẩm</h2>
+                {!loading && <p className="text-slate-500">{products.length} sản phẩm</p>}
+              </div>
+            </div>
+
+            {/* Category filter */}
+            <div className="flex gap-2 flex-wrap mb-8">
+              <button onClick={() => setCatFilter(null)}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold transition-all border"
+                style={catFilter === null ? { backgroundColor: PRIMARY, color: BG_DARK, borderColor: PRIMARY } : { backgroundColor: "white", color: "#475569", borderColor: "#e2e8f0" }}>
+                <span className="material-symbols-outlined text-sm">apps</span> Tất cả
+              </button>
+              {categories.map(c => (
+                <button key={c.id} onClick={() => setCatFilter(catFilter === c.id ? null : c.id)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold transition-all border"
+                  style={catFilter === c.id ? { backgroundColor: PRIMARY, color: BG_DARK, borderColor: PRIMARY } : { backgroundColor: "white", color: "#475569", borderColor: "#e2e8f0" }}>
+                  <span className="material-symbols-outlined text-sm">{CAT_ICONS[c.name] || "category"}</span> {c.name}
+                </button>
+              ))}
+            </div>
+
+            {/* Search box */}
+            <div className="relative mb-8">
+              <span className="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">search</span>
+              <input
+                className="w-full h-12 rounded-xl border pl-12 pr-10 text-sm focus:outline-none focus:ring-2 bg-white"
+                style={{ borderColor: "#e2e8f0" }}
+                placeholder="Tìm kiếm sản phẩm..."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+              />
+              {search && (
+                <button onClick={() => setSearch("")} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+                  <span className="material-symbols-outlined text-sm">close</span>
+                </button>
+              )}
+            </div>
+
+            {loading ? (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                {Array.from({length: 8}).map((_,i) => (
+                  <div key={i} className="bg-white rounded-xl overflow-hidden animate-pulse">
+                    <div className="aspect-square bg-slate-100" />
+                    <div className="p-4 space-y-2">
+                      <div className="h-4 bg-slate-100 rounded w-3/4" />
+                      <div className="h-10 bg-slate-100 rounded" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : products.length === 0 ? (
+              <div className="text-center py-20">
+                <span className="material-symbols-outlined text-6xl text-slate-300">search_off</span>
+                <p className="text-slate-400 mt-3">Không tìm thấy sản phẩm phù hợp</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                {products.map(p => (
+                  <div key={p.id} className="group flex flex-col rounded-xl bg-white shadow-sm hover:shadow-xl transition-all overflow-hidden">
+                    <Link href={`/products/${p.id}`} className="block">
+                    <div className="relative aspect-square overflow-hidden bg-slate-50">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={getProductImage(p)} alt={p.name}
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
+                      {p.stock_quantity === 0 && (
+                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                          <span className="bg-white text-slate-700 text-xs font-bold px-3 py-1 rounded-full">Hết hàng</span>
+                        </div>
+                      )}
+                      {p.stock_quantity > 0 && p.stock_quantity <= 5 && (
+                        <span className="absolute top-2 left-2 bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">Còn {p.stock_quantity}</span>
+                      )}
+                    </div>
+                    </Link>
+                    <div className="flex flex-col gap-2 p-4 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <Link href={`/products/${p.id}`}><h3 className="text-sm font-bold text-slate-900 line-clamp-2 hover:underline cursor-pointer">{p.name}</h3></Link>
+                        <span className="font-extrabold text-sm whitespace-nowrap" style={{ color: PRIMARY }}>{formatVND(p.sale_price)}</span>
+                      </div>
+                      <button onClick={() => handleAdd(p)} disabled={p.stock_quantity === 0}
+                        className="mt-auto flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-bold transition-opacity hover:opacity-90 disabled:opacity-50"
+                        style={{ backgroundColor: justAdded === p.id ? "#22c55e" : PRIMARY, color: justAdded === p.id ? "white" : BG_DARK }}>
+                        <span className="material-symbols-outlined text-lg">{justAdded === p.id ? "check_circle" : "add_shopping_cart"}</span>
+                        {justAdded === p.id ? "Đã thêm" : "Thêm vào giỏ"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* ── CTA / Newsletter ── */}
+        <section id="contact" className="px-6 py-20 lg:px-10">
+          <div className="mx-auto max-w-[1280px] rounded-3xl px-10 py-16 text-center text-white" style={{ backgroundColor: BG_DARK }}>
+            <div className="mx-auto max-w-2xl space-y-6">
+              <h2 className="text-4xl font-black">Trải nghiệm sự khác biệt cao cấp</h2>
+              <p className="text-slate-400">Tham gia cộng đồng của chúng tôi để nhận ưu đãi độc quyền và thông tin sản phẩm mới nhất.</p>
+              <div className="grid sm:grid-cols-2 gap-4 text-left pt-2">
+                {[
+                  { icon: "person", label: "Người liên hệ", value: "Vinh Tran" },
+                  { icon: "phone", label: "Điện thoại / Zalo", value: "0903 128 139" },
+                  { icon: "location_on", label: "Địa chỉ", value: "111/28 Lý Thánh Tông, Phú Thạnh, TP.HCM" },
+                ].map(item => (
+                  <div key={item.label} className="flex items-start gap-3">
+                    <span className="material-symbols-outlined mt-0.5" style={{ color: PRIMARY }}>{item.icon}</span>
+                    <div>
+                      <p className="text-xs text-slate-500">{item.label}</p>
+                      <p className="text-sm font-semibold">{item.value}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <form className="flex flex-col gap-3 sm:flex-row pt-2" onSubmit={e => e.preventDefault()}>
+                <input className="flex-1 rounded-lg border-none bg-white/10 px-6 py-4 text-white placeholder-slate-500 focus:outline-none focus:ring-2 text-sm"
+                   placeholder="Địa chỉ email của bạn" type="email" />
+                <button className="rounded-lg px-10 py-4 font-bold transition-transform hover:scale-105" style={{ backgroundColor: PRIMARY, color: BG_DARK }}>
+                  Đăng ký
+                </button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* ── Footer ── */}
+      <footer className="py-12" style={{ borderTop: `1px solid ${PRIMARY}1a`, backgroundColor: "#f8f7f6" }}>
+        <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
+          <div className="grid grid-cols-1 gap-12 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded" style={{ backgroundColor: PRIMARY, color: BG_DARK }}>
+                  <span className="material-symbols-outlined text-xl">diamond</span>
+                </div>
+                <h2 className="text-lg font-extrabold tracking-tight uppercase">VShop</h2>
+              </div>
+              <p className="text-sm text-slate-600">Định nghĩa tiêu chuẩn phụ kiện Yến Sào từ năm 2024.</p>
+              <div className="flex gap-4">
+                {[["public","#"],["alternate_email","#"],["call","tel:0903128139"]].map(([icon, href]) => (
+                  <a key={icon} href={href} className="text-slate-400 hover:text-slate-700 transition-colors">
+                    <span className="material-symbols-outlined">{icon}</span>
+                  </a>
+                ))}
+              </div>
+            </div>
+            {[
+              { title: "Sản phẩm", links: ["Hộp Giấy","Hộp Nhựa","Băng & Nhãn","Túi Giấy"] },
+              { title: "Công ty", links: ["Về chúng tôi","Chính sách","Điều khoản dịch vụ"] },
+            ].map(col => (
+              <div key={col.title} className="space-y-4">
+                <h4 className="text-sm font-bold uppercase tracking-wider" style={{ color: PRIMARY }}>{col.title}</h4>
+                <ul className="space-y-2 text-sm text-slate-600">
+                  {col.links.map(l => <li key={l}><a href="#" className="hover:text-slate-900 transition-colors">{l}</a></li>)}
+                </ul>
+              </div>
+            ))}
+            <div className="space-y-4">
+              <h4 className="text-sm font-bold uppercase tracking-wider" style={{ color: PRIMARY }}>Liên hệ</h4>
+              <ul className="space-y-2 text-sm text-slate-600">
+                <li className="flex items-start gap-2"><span className="material-symbols-outlined text-sm mt-0.5">location_on</span><a href="https://www.google.com/maps/search/111%2F28+L%C3%BD+Th%C3%A1nh+T%C3%B4ng%2C+Ph%C3%BA+Th%E1%BA%A1nh%2C+H%E1%BB%93+Ch%C3%AD+Minh" target="_blank" rel="noopener noreferrer" className="hover:text-slate-900 hover:underline transition-colors">📍 111/28 Lý Thánh Tông, Phú Thạnh, TP.HCM</a></li>
+                <li className="flex items-center gap-2"><span className="material-symbols-outlined text-sm">person</span> Vinh Tran</li>
+                <li className="flex items-center gap-2"><span className="material-symbols-outlined text-sm">phone</span> 0903 128 139</li>
+                <li className="flex items-center gap-2"><span className="material-symbols-outlined text-sm">mail</span> vinh@vshop.vn</li>
+              </ul>
+            </div>
+          </div>
+          <div className="mt-12 pt-8 text-center text-xs text-slate-500" style={{ borderTop: `1px solid ${PRIMARY}0d` }}>
+            © 2024 VShop · <Link href="/admin" className="hover:underline">Quản trị</Link>
+          </div>
+        </div>
+      </footer>
+
+      {/* Floating cart */}
       {cartCount > 0 && (
         <div className="fixed bottom-4 left-4 right-4 z-30 md:hidden">
-          <Link href="/cart"
-            className="flex items-center justify-between bg-amber-600 text-white px-5 py-3.5 rounded-xl shadow-xl font-medium">
+          <Link href="/cart" className="flex items-center justify-between px-5 py-3.5 rounded-xl shadow-xl font-medium text-white"
+            style={{ backgroundColor: BG_DARK }}>
             <div className="flex items-center gap-2">
-              <ShoppingCart className="w-5 h-5" />
+              <span className="material-symbols-outlined">shopping_bag</span>
               <span>{cartCount} sản phẩm</span>
             </div>
-            <span className="font-bold">{formatVND(cartValue)} →</span>
+            <span className="font-bold" style={{ color: PRIMARY }}>{formatVND(cartValue)} →</span>
           </Link>
         </div>
       )}

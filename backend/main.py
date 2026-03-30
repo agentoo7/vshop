@@ -2,12 +2,14 @@ from fastapi import FastAPI, Depends, HTTPException, status, Query, UploadFile, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from fastapi.responses import StreamingResponse
+from sqlalchemy import delete
 from sqlmodel import Field, SQLModel, create_engine, Session, select, Relationship
 from typing import Optional, List
 from datetime import datetime, timedelta, date
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-import os, uuid, shutil
+import os, uuid, shutil, io
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -18,7 +20,7 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 1 day
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./minishop.db")
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./vshop.db")
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -49,6 +51,7 @@ class Product(SQLModel, table=True):
     image_url: Optional[str] = None
     description: Optional[str] = None
     is_active: bool = True
+    is_featured: bool = False
     created_at: datetime = Field(default_factory=datetime.utcnow)
     category: Optional[Category] = Relationship(back_populates="products")
     order_items: List["OrderItem"] = Relationship(back_populates="product")
@@ -106,6 +109,7 @@ class ProductCreate(SQLModel):
     image_url: Optional[str] = None
     description: Optional[str] = None
     is_active: bool = True
+    is_featured: bool = False
 
 class OrderItemCreate(SQLModel):
     product_id: int
@@ -155,7 +159,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https://melodyai.tino.page", "http://localhost:3001", "http://localhost:3000"],
+    allow_origins=["https://melodyai.tino.page", "http://localhost:3001", "http://localhost:3000", "http://localhost:3003"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -209,12 +213,21 @@ async def upload_image(file: UploadFile = File(...), _=Depends(get_current_user)
     path = f"{STATIC_DIR}/images/{filename}"
     with open(path, "wb") as f:
         shutil.copyfileobj(file.file, f)
-    return {"url": f"/minishop-api/static/images/{filename}"}
+    return {"url": f"/vshop-api/static/images/{filename}"}
 
 # ─── Public Routes (no auth) ──────────────────────────────────────────────────
 @app.get("/public/categories")
 def public_categories(session: Session = Depends(get_session)):
     return session.exec(select(Category)).all()
+
+@app.get("/public/featured-products")
+def get_featured_products(session: Session = Depends(get_session)):
+    products = session.exec(select(Product).where(Product.is_active == True).where(Product.is_featured == True)).all()
+    result = []
+    for p in products:
+        cat = session.get(Category, p.category_id)
+        result.append({**p.model_dump(), "category_name": cat.name if cat else ""})
+    return result
 
 @app.get("/public/products")
 def public_products(
@@ -378,9 +391,20 @@ def delete_product(id: int, session: Session = Depends(get_session), _=Depends(g
     p = session.get(Product, id)
     if not p:
         raise HTTPException(404)
+    # Delete related logs and order items first
+    session.exec(delete(InventoryLog).where(InventoryLog.product_id == id))
+    session.exec(delete(OrderItem).where(OrderItem.product_id == id))
     session.delete(p)
     session.commit()
     return {"ok": True}
+
+@app.get("/public/products/{id}")
+def get_public_product(id: int, session: Session = Depends(get_session)):
+    p = session.get(Product, id)
+    if not p or not p.is_active:
+        raise HTTPException(404)
+    cat = session.get(Category, p.category_id) if p.category_id else None
+    return {**p.model_dump(), "category_name": cat.name if cat else ""}
 
 # ─── Order Routes ─────────────────────────────────────────────────────────────
 import random, string
@@ -413,6 +437,115 @@ def list_orders(
         result.append(d)
     return result
 
+@app.get("/orders/export/pdf")
+def export_orders_pdf(
+    status: Optional[str] = None,
+    search: Optional[str] = None,
+    session: Session = Depends(get_session),
+    _=Depends(get_current_user)
+):
+    query = select(Order)
+    if status:
+        query = query.where(Order.status == status)
+    if search:
+        query = query.where(
+            (Order.customer_name.contains(search)) |
+            (Order.customer_phone.contains(search)) |
+            (Order.order_number.contains(search))
+        )
+    orders = session.exec(query.order_by(Order.created_at.desc())).all()
+
+    status_labels = {
+        "pending": "Chờ xử lý", "confirmed": "Đã xác nhận",
+        "shipped": "Đang giao", "delivered": "Đã giao", "cancelled": "Đã huỷ"
+    }
+    status_colors = {
+        "pending": "#fef3c7; color:#92400e",
+        "confirmed": "#d1fae5; color:#065f46",
+        "shipped": "#dbeafe; color:#1e40af",
+        "delivered": "#dcfce7; color:#166534",
+        "cancelled": "#fee2e2; color:#991b1b",
+    }
+
+    def fmt_vnd(amount):
+        return f"{int(amount):,}₫".replace(",", ".")
+
+    rows_html = ""
+    for o in orders:
+        sc = status_colors.get(o.status, "#f3f4f6; color:#374151")
+        rows_html += f"""
+        <tr>
+          <td class="mono">{o.order_number}</td>
+          <td>{o.customer_name}<br><small>{o.customer_phone or ""}</small></td>
+          <td>{o.created_at.strftime("%d/%m/%Y %H:%M") if o.created_at else ""}</td>
+          <td class="right">{fmt_vnd(o.total_amount)}</td>
+          <td class="center"><span class="badge" style="background:{sc}">{status_labels.get(o.status, o.status)}</span></td>
+        </tr>"""
+
+    total = sum(o.total_amount for o in orders)
+    filter_note = f" | Trạng thái: {status_labels.get(status, status)}" if status else ""
+    search_note = f" | Tìm kiếm: {search}" if search else ""
+    now = datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    html = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<style>
+  * {{ margin:0; padding:0; box-sizing:border-box; }}
+  body {{ font-family: 'Segoe UI', Arial, sans-serif; font-size:12px; color:#1a1a1a; padding:28px; }}
+  .header {{ text-align:center; margin-bottom:20px; padding-bottom:14px; border-bottom:2.5px solid #d97706; }}
+  .header h1 {{ font-size:20px; font-weight:800; color:#92400e; }}
+  .header .meta {{ color:#6b7280; font-size:11px; margin-top:5px; }}
+  table {{ width:100%; border-collapse:collapse; }}
+  thead tr {{ background:#d97706; color:white; }}
+  th {{ padding:9px 10px; font-size:11px; font-weight:700; text-align:left; }}
+  th.right {{ text-align:right; }} th.center {{ text-align:center; }}
+  tbody tr {{ border-bottom:1px solid #fde68a; }}
+  tbody tr:nth-child(even) {{ background:#fffbeb; }}
+  td {{ padding:7px 10px; font-size:11px; vertical-align:middle; }}
+  td.right {{ text-align:right; font-weight:600; color:#92400e; }}
+  td.center {{ text-align:center; }}
+  td.mono {{ font-family:monospace; font-size:10px; font-weight:600; }}
+  small {{ color:#9ca3af; font-size:10px; }}
+  .badge {{ display:inline-block; padding:2px 8px; border-radius:20px; font-size:10px; font-weight:700; }}
+  .summary {{ display:flex; justify-content:flex-end; padding:10px; margin-top:8px; font-size:13px; font-weight:800; color:#92400e; border-top:2px solid #d97706; }}
+  .footer {{ text-align:center; margin-top:20px; color:#9ca3af; font-style:italic; font-size:11px; }}
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>🪺 VSHOP — DANH SÁCH ĐƠN HÀNG</h1>
+    <div class="meta">Xuất ngày: {now} &nbsp;|&nbsp; Tổng số: {len(orders)} đơn{filter_note}{search_note}</div>
+  </div>
+  <table>
+    <thead><tr>
+      <th>Mã đơn</th>
+      <th>Khách hàng</th>
+      <th>Ngày tạo</th>
+      <th class="right">Tổng tiền</th>
+      <th class="center">Trạng thái</th>
+    </tr></thead>
+    <tbody>{rows_html}</tbody>
+  </table>
+  <div class="summary">Tổng doanh thu: {fmt_vnd(total)}</div>
+  <div class="footer">VShop — Phụ Kiện Yến Sào Cao Cấp</div>
+</body>
+</html>"""
+
+    try:
+        from weasyprint import HTML
+        pdf_bytes = HTML(string=html).write_pdf()
+        fname = f"don-hang-{datetime.now().strftime('%Y%m%d-%H%M')}.pdf"
+        return StreamingResponse(
+            io.BytesIO(pdf_bytes),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{fname}"'}
+        )
+    except Exception as e:
+        raise HTTPException(500, detail=f"PDF error: {str(e)}")
+
+
 @app.get("/orders/{id}")
 def get_order(id: int, session: Session = Depends(get_session), _=Depends(get_current_user)):
     o = session.get(Order, id)
@@ -427,6 +560,123 @@ def get_order(id: int, session: Session = Depends(get_session), _=Depends(get_cu
         items.append(item_d)
     d["items"] = items
     return d
+
+@app.get("/orders/{id}/pdf")
+def export_order_pdf(id: int, session: Session = Depends(get_session), _=Depends(get_current_user)):
+    o = session.get(Order, id)
+    if not o:
+        raise HTTPException(404)
+
+    status_labels = {
+        "pending": "Chờ xử lý", "confirmed": "Đã xác nhận",
+        "shipped": "Đang giao", "delivered": "Đã giao", "cancelled": "Đã huỷ"
+    }
+
+    def fmt_vnd(amount):
+        return f"{int(amount):,}₫".replace(",", ".")
+
+    items_html = ""
+    for item in o.items:
+        name = item.product.name if item.product else f"SP#{item.product_id}"
+        items_html += f"""
+        <tr>
+          <td>{name}</td>
+          <td class="center">{item.quantity}</td>
+          <td class="right">{fmt_vnd(item.unit_price)}</td>
+          <td class="right"><strong>{fmt_vnd(item.subtotal)}</strong></td>
+        </tr>"""
+
+    subtotal = o.subtotal_amount or sum(i.subtotal for i in o.items)
+    extra = o.extra_amount or 0
+    extra_row = f'<div class="total-row"><span>Thuế &amp; Phí khác</span><span>+{fmt_vnd(extra)}</span></div>' if extra > 0 else ""
+    notes_row = f'<div class="info-item full"><span class="label">Ghi chú:</span> <span class="value">{o.notes}</span></div>' if o.notes else ""
+    created = o.created_at.strftime("%d/%m/%Y %H:%M") if o.created_at else ""
+    status_label = status_labels.get(o.status, o.status)
+
+    html = f"""<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap');
+  * {{ margin: 0; padding: 0; box-sizing: border-box; }}
+  body {{ font-family: 'Be Vietnam Pro', 'Segoe UI', Arial, sans-serif; font-size: 13px; color: #1a1a1a; padding: 32px; }}
+  .header {{ text-align: center; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 2.5px solid #d97706; }}
+  .header h1 {{ font-size: 22px; font-weight: 800; color: #92400e; letter-spacing: 0.5px; }}
+  .header .meta {{ color: #6b7280; font-size: 12px; margin-top: 6px; }}
+  .badge {{ display: inline-block; padding: 2px 10px; border-radius: 20px; background: #fef3c7; color: #92400e; font-weight: 700; font-size: 11px; }}
+  .section {{ background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 16px; margin-bottom: 16px; }}
+  .section h2 {{ font-size: 13px; font-weight: 700; color: #92400e; margin-bottom: 10px; }}
+  .info-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }}
+  .info-item {{ font-size: 12px; }} .info-item.full {{ grid-column: span 2; }}
+  .label {{ color: #6b7280; }}
+  .value {{ font-weight: 600; }}
+  table {{ width: 100%; border-collapse: collapse; }}
+  thead tr {{ background: #d97706; color: white; }}
+  th {{ padding: 9px 10px; font-size: 12px; font-weight: 700; text-align: left; }}
+  th.center {{ text-align: center; }} th.right {{ text-align: right; }}
+  tbody tr {{ border-bottom: 1px solid #fde68a; }}
+  td {{ padding: 8px 10px; font-size: 12px; }}
+  td.center {{ text-align: center; }} td.right {{ text-align: right; }}
+  .totals {{ margin-top: 12px; }}
+  .total-row {{ display: flex; justify-content: space-between; padding: 3px 10px; font-size: 12px; color: #6b7280; }}
+  .total-final {{ display: flex; justify-content: space-between; padding: 8px 10px; font-size: 16px; font-weight: 800; color: #92400e; border-top: 2px solid #d97706; margin-top: 6px; }}
+  .footer {{ text-align: center; margin-top: 24px; color: #9ca3af; font-style: italic; font-size: 12px; }}
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>🪺 VSHOP — HÓA ĐƠN BÁN HÀNG</h1>
+    <div class="meta">
+      Mã đơn: <strong>{o.order_number}</strong> &nbsp;|&nbsp;
+      Ngày tạo: {created} &nbsp;|&nbsp;
+      Trạng thái: <span class="badge">{status_label}</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Thông tin khách hàng</h2>
+    <div class="info-grid">
+      <div class="info-item"><span class="label">Tên: </span><span class="value">{o.customer_name}</span></div>
+      <div class="info-item"><span class="label">SĐT: </span><span class="value">{o.customer_phone or "—"}</span></div>
+      <div class="info-item full"><span class="label">Địa chỉ: </span><span class="value">{o.customer_address or "—"}</span></div>
+      {notes_row}
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Chi tiết đơn hàng</h2>
+    <table>
+      <thead><tr>
+        <th>Sản phẩm</th>
+        <th class="center">SL</th>
+        <th class="right">Đơn giá</th>
+        <th class="right">Thành tiền</th>
+      </tr></thead>
+      <tbody>{items_html}</tbody>
+    </table>
+    <div class="totals">
+      <div class="total-row"><span>Tạm tính</span><span>{fmt_vnd(subtotal)}</span></div>
+      {extra_row}
+      <div class="total-final"><span>TỔNG CỘNG</span><span>{fmt_vnd(o.total_amount)}</span></div>
+    </div>
+  </div>
+
+  <div class="footer">Cảm ơn quý khách đã mua hàng tại VShop! 🙏</div>
+</body>
+</html>"""
+
+    try:
+        from weasyprint import HTML
+        pdf_bytes = HTML(string=html, base_url=None).write_pdf()
+        return StreamingResponse(
+            io.BytesIO(pdf_bytes),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="don-hang-{o.order_number}.pdf"'}
+        )
+    except Exception as e:
+        raise HTTPException(500, detail=f"PDF generation error: {str(e)}")
+
 
 @app.post("/orders", status_code=201)
 def create_order(data: OrderCreate, session: Session = Depends(get_session), _=Depends(get_current_user)):
@@ -528,6 +778,7 @@ def inventory_logs(
     for log in logs:
         d = log.model_dump()
         d["product_name"] = log.product.name if log.product else ""
+        d["product_sku"] = log.product.sku if log.product else ""
         result.append(d)
     return result
 
@@ -617,5 +868,96 @@ def monthly_report(year: int = None, session: Session = Depends(get_session), _=
             "cost": cost,
             "profit": profit,
             "order_count": len(orders)
+        })
+    return result
+
+@app.patch("/products/{id}/featured")
+def toggle_featured(id: int, session: Session = Depends(get_session), _=Depends(get_current_user)):
+    p = session.get(Product, id)
+    if not p:
+        raise HTTPException(404)
+    p.is_featured = not p.is_featured
+    session.add(p)
+    session.commit()
+    session.refresh(p)
+    return {"id": p.id, "is_featured": p.is_featured}
+
+# ─── Import / Purchase Routes ─────────────────────────────────────────────────
+class ImportItem(SQLModel):
+    product_id: Optional[int] = None       # None = sản phẩm mới
+    product_name: Optional[str] = None     # nếu sản phẩm mới
+    sku: Optional[str] = None
+    category_id: Optional[int] = None
+    unit: Optional[str] = "cái"
+    quantity: int
+    cost_price: float
+    note: Optional[str] = None
+
+class ImportCreate(SQLModel):
+    supplier: Optional[str] = None
+    note: Optional[str] = None
+    items: List[ImportItem]
+
+@app.post("/inventory/import")
+def create_import(data: ImportCreate, session: Session = Depends(get_session), _=Depends(get_current_user)):
+    results = []
+    for item in data.items:
+        if item.product_id:
+            product = session.get(Product, item.product_id)
+            if not product:
+                raise HTTPException(404, f"Sản phẩm #{item.product_id} không tồn tại")
+        else:
+            # Tạo sản phẩm mới
+            if not item.product_name:
+                raise HTTPException(400, "Thiếu tên sản phẩm mới")
+            product = Product(
+                name=item.product_name,
+                sku=item.sku,
+                category_id=item.category_id,
+                unit=item.unit or "cái",
+                cost_price=item.cost_price,
+                sale_price=item.cost_price * 1.3,  # default markup 30%
+                stock_quantity=0,
+            )
+            session.add(product)
+            session.flush()  # get id
+
+        # Cập nhật số lượng và giá nhập
+        product.stock_quantity += item.quantity
+        product.cost_price = item.cost_price
+        session.add(product)
+
+        # Ghi log
+        note_text = f"Nhập hàng"
+        if data.supplier:
+            note_text += f" từ {data.supplier}"
+        if item.note:
+            note_text += f" - {item.note}"
+        log = InventoryLog(
+            product_id=product.id,
+            type="in",
+            quantity=item.quantity,
+            note=note_text,
+        )
+        session.add(log)
+        results.append({"product_id": product.id, "name": product.name, "quantity": item.quantity, "stock_quantity": product.stock_quantity})
+
+    session.commit()
+    return {"success": True, "imported": len(results), "items": results}
+
+@app.get("/inventory/imports")
+def get_import_logs(limit: int = 100, session: Session = Depends(get_session), _=Depends(get_current_user)):
+    logs = session.exec(
+        select(InventoryLog).where(InventoryLog.type == "in")
+        .order_by(InventoryLog.created_at.desc()).limit(limit)
+    ).all()
+    result = []
+    for log in logs:
+        product = session.get(Product, log.product_id)
+        result.append({
+            **log.model_dump(),
+            "product_name": product.name if product else "?",
+            "product_sku": product.sku if product else "",
+            "unit": product.unit if product else "",
         })
     return result

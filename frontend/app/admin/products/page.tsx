@@ -8,12 +8,12 @@ import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Plus, Search, Edit, Trash2, Upload, X, ImageIcon } from "lucide-react";
+import { Plus, Search, Edit, Trash2, Upload, X, ImageIcon, Star } from "lucide-react";
 import { toast } from "sonner";
 
 interface Product {
   id: number; name: string; sku: string; category_id: number; category_name: string;
-  cost_price: number; sale_price: number; stock_quantity: number; unit: string; is_active: boolean;
+  cost_price: number; sale_price: number; stock_quantity: number; unit: string; is_active: boolean; is_featured: boolean;
   image_url?: string;
 }
 interface Category { id: number; name: string; }
@@ -30,9 +30,16 @@ export default function ProductsPage() {
   const [catFilter, setCatFilter] = useState("all");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{id: number; name: string} | null>(null);
   const [form, setForm] = useState<any>(emptyForm);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const toggleFeatured = async (id: number) => {
+    const token = localStorage.getItem("token");
+    await api.patch(`/products/${id}/featured`);
+    load();
+  };
 
   const load = () => {
     api.get(`/products?limit=200${search ? `&search=${search}` : ""}${catFilter !== "all" ? `&category_id=${catFilter}` : ""}`).then((r) => setProducts(r.data));
@@ -88,10 +95,12 @@ export default function ProductsPage() {
     } catch { toast.error("Có lỗi xảy ra"); }
   };
 
-  const remove = async (id: number) => {
-    if (!confirm("Xoá sản phẩm này?")) return;
-    await api.delete(`/products/${id}`);
-    toast.success("Đã xoá"); load();
+  const remove = async () => {
+    if (!deleteTarget) return;
+    await api.delete(`/products/${deleteTarget.id}`);
+    toast.success("Đã xoá sản phẩm");
+    setDeleteTarget(null);
+    load();
   };
 
   return (
@@ -136,10 +145,10 @@ export default function ProductsPage() {
                 <tr key={p.id} className="border-b hover:bg-gray-50">
                   <td className="p-3">
                     {p.image_url ? (
-                      <img src={p.image_url} alt={p.name} className="w-10 h-10 object-cover rounded-lg border" />
+                      <img src={p.image_url} alt={p.name} className="rounded-md border border-brand/10 shrink-0 object-cover" style={{width:48,height:48,minWidth:48,minHeight:48}} />
                     ) : (
-                      <div className="w-10 h-10 rounded-lg border bg-amber-50 flex items-center justify-center">
-                        <ImageIcon className="w-4 h-4 text-amber-300" />
+                      <div className="rounded-md border border-brand/10 bg-brand-light flex items-center justify-center shrink-0" style={{width:48,height:48,minWidth:48,minHeight:48}}>
+                        <ImageIcon className="w-5 h-5 text-brand/30" />
                       </div>
                     )}
                   </td>
@@ -157,8 +166,9 @@ export default function ProductsPage() {
                   </td>
                   <td className="p-3 text-center">
                     <div className="flex gap-1 justify-center">
+                      <Button variant="ghost" size="icon" onClick={() => toggleFeatured(p.id)} title="Toggle nổi bật" className={p.is_featured ? "text-yellow-500" : "text-slate-300"}><Star className="w-4 h-4" fill={p.is_featured ? "currentColor" : "none"} /></Button>
                       <Button variant="ghost" size="icon" onClick={() => openEdit(p)}><Edit className="w-4 h-4" /></Button>
-                      <Button variant="ghost" size="icon" className="text-red-500" onClick={() => remove(p.id)}><Trash2 className="w-4 h-4" /></Button>
+                      <Button variant="ghost" size="icon" className="text-red-500 hover:text-red-600 hover:bg-red-50" onClick={() => setDeleteTarget({id: p.id, name: p.name})}><Trash2 className="w-4 h-4" /></Button>
                     </div>
                   </td>
                 </tr>
@@ -238,6 +248,32 @@ export default function ProductsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setDeleteTarget(null)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 flex flex-col gap-5">
+            <div className="flex items-center justify-center size-14 rounded-2xl bg-red-50 mx-auto">
+              <Trash2 className="w-7 h-7 text-red-500" />
+            </div>
+            <div className="text-center space-y-1.5">
+              <h3 className="text-lg font-extrabold text-slate-900">Xoá sản phẩm?</h3>
+              <p className="text-sm text-slate-500">Bạn sắp xoá sản phẩm</p>
+              <p className="font-bold text-slate-800 bg-brand-light px-3 py-1.5 rounded-lg text-sm">{deleteTarget.name}</p>
+              <p className="text-xs text-slate-400">Hành động này không thể hoàn tác.</p>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => setDeleteTarget(null)} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-all">
+                Huỷ
+              </button>
+              <button onClick={remove} className="flex-1 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-bold transition-all shadow-lg shadow-red-500/20">
+                Xoá sản phẩm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

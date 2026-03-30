@@ -17,7 +17,7 @@ api.interceptors.response.use(
   (err) => {
     if (err.response?.status === 401 && typeof window !== "undefined") {
       localStorage.removeItem("token");
-      window.location.href = "/login";
+      window.location.href = "/vshop/login";
     }
     return Promise.reject(err);
   }
